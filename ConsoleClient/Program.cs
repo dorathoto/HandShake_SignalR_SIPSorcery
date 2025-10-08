@@ -48,56 +48,58 @@ var connection = new HubConnectionBuilder()
     .Build();
 
 RTCPeerConnection? peerConnection = null;
+string? activeBrowserConnectionId = null; // Rastreia o browser ativo
 
 // --- Lógica de Sinalização WebRTC ---
 
 // Recebe a Offer do Browser
 connection.On<string, string>("ReceiveOffer", async (offerSdp, browserConnectionId) =>
 {
-    Log("Offer recebida.");
+    // ✅ Garante que qualquer conexão anterior seja encerrada antes de iniciar uma nova.
+    if (peerConnection != null && peerConnection.connectionState != RTCPeerConnectionState.closed)
+    {
+        Log("Uma oferta anterior estava ativa. Fechando a conexão antiga...", ConsoleColor.Yellow);
+        peerConnection.close();
+    }
+
+    Log("Nova Offer recebida.");
+    activeBrowserConnectionId = browserConnectionId;
 
     var rtcConfig = new RTCConfiguration { iceServers = new List<RTCIceServer> { new RTCIceServer { urls = "stun:stun.l.google.com:19302" } } };
     peerConnection = new RTCPeerConnection(rtcConfig);
 
     // Evento: ICE Candidate encontrado
 
-    // o correto seria recebe o candidate e serializa pelo proprio comando do syspsorcery toJSON() mas falha no client js.
-    // peerConnection.onicecandidate += (candidate) =>
-    //{
-    //    if (candidate != null)
-    //    {
-    //        Log("Enviando ICE Candidate...", ConsoleColor.Green);
-    //        connection.SendAsync("SendIceCandidateToBrowser", browserConnectionId, candidate.toJSON());
-    //    }
-    //};
+    // o correto seria recebe o candidate e serializa pelo proprio comando do syspsorcery toJSON() mas falha
+    peerConnection.onicecandidate += (candidate) =>
+   {
+       if (candidate != null)
+       {
+           Log("Enviando ICE Candidate...", ConsoleColor.Green);
+           connection.SendAsync("SendIceCandidateToBrowser", browserConnectionId, candidate.toJSON());
+       }
+   };
 
 
     //v2
     peerConnection.onicecandidate += (candidate) =>
     {
-        if (candidate != null)
+        if (candidate != null && !string.IsNullOrEmpty(activeBrowserConnectionId))
         {
-            Log("Enviando ICE Candidate...", ConsoleColor.Green);
+            Log("Enviando ICE Candidate para o browser...", ConsoleColor.Cyan);
             var rtcCandInit = new RTCIceCandidateInit
             {
                 sdpMid = candidate.sdpMid ?? candidate.sdpMLineIndex.ToString(),
                 sdpMLineIndex = candidate.sdpMLineIndex,
                 usernameFragment = candidate.usernameFragment,
-                candidate = "candidate:" + candidate.ToString()
+                candidate =  candidate.ToString()
             };
             //string jsonString = JsonSerializer.Serialize(candidate);
             string jsonString = JsonSerializer.Serialize(rtcCandInit);
-
-
-            //   Agora, enviar este DTO simples. O SignalR não terá problemas em serializá - lo em js limpo
-            connection.SendAsync("SendIceCandidateToBrowser", browserConnectionId, jsonString);
+            connection.SendAsync("SendIceCandidateToBrowser", activeBrowserConnectionId, jsonString);
         }
     };
 
-
-
-
-    // Evento: Estado da conexão muda
     peerConnection.onconnectionstatechange += (state) =>
     {
         Log($"Estado da conexão WebRTC alterado para: {state}");
@@ -124,17 +126,13 @@ connection.On<string, string>("ReceiveOffer", async (offerSdp, browserConnection
         peerConnection.setRemoteDescription(offer);
         Log("Offer definida como remoteDescription.");
 
-        // Cria a Answer
         var answer = peerConnection.createAnswer();
         await peerConnection.setLocalDescription(answer);
         Log("Answer criada e definida como localDescription.");
 
         // Envia a Answer de volta para o Browser
         Log("Enviando Answer para o Hub...");
-
-
-        //  Reutilizando as 'options' para serializar o enum como string ("answer")
-        await connection.SendAsync("SendAnswer", browserConnectionId, JsonSerializer.Serialize(answer, options));
+        await connection.SendAsync("SendAnswer", activeBrowserConnectionId, JsonSerializer.Serialize(answer, options));
     }
     catch (Exception ex)
     {
