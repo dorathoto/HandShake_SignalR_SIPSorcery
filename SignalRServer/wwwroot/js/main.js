@@ -58,7 +58,7 @@ async function startHandshake() {
         if (!peerConnection) return; // Ignora eventos de conexões já fechadas
         log(`Estado da conexão WebRTC alterado para: ${peerConnection.connectionState}`);
         if (peerConnection.connectionState === 'connected') {
-            log("LOG DE SUCESSO FINAL: Conexão estabelecida!");
+            log("FINAL SUCCESS LOG: Connection established!");
         }
         if (peerConnection.connectionState === 'failed' || peerConnection.connectionState === 'disconnected' || peerConnection.connectionState === 'closed') {
             startButton.disabled = false;
@@ -89,7 +89,43 @@ connection.on("ReceiveAnswer", async (answerSdp) => {
         //https://developer.mozilla.org/en-US/docs/Web/API/RTCPeerConnection/setRemoteDescription
         // Verifica se a descrição remota ainda não foi definida
         if (peerConnection && !peerConnection.remoteDescription) {
-            await peerConnection.setRemoteDescription(answer);
+            /*await peerConnection.setRemoteDescription(answer);*/
+            peerConnection.setRemoteDescription(answer)
+                .then(() => {
+                    log("Answer definida como remoteDescription - COMPLETO");
+
+                    // Pequeno delay para garantir estabilização
+                    return new Promise(resolve => setTimeout(resolve, 10));
+                })
+                .then(() => {
+                    log(`Processando ${iceCandidateQueue.length} candidatos da fila...`);
+
+                    // Processar um candidato por vez com delay
+                    const processQueue = async () => {
+                        for (const candidate of iceCandidateQueue) {
+                            try {
+                                log(`Adicionando candidato: ${candidate.candidate.substring(0, 50)}...`);
+                                await peerConnection.addIceCandidate(candidate);
+                                log("✓ Candidato adicionado com sucesso");
+                            } catch (e) {
+                                log(`✗ Erro no candidato: ${e.message}`);
+                                // Log detalhado do candidato problemático
+                                console.error("Candidato problemático:", candidate);
+                            }
+                            await new Promise(resolve => setTimeout(resolve, 5));
+                        }
+                        iceCandidateQueue = [];
+                    };
+
+                    return processQueue();
+                })
+                .catch(error => {
+                    log(`Erro no setRemoteDescription: ${error.message}`);
+                });
+
+
+
+
             log("Answer definida como remoteDescription.");
 
             // ✅ PASSO 3: Processar a fila de candidatos
@@ -112,9 +148,12 @@ connection.on("ReceiveAnswer", async (answerSdp) => {
 connection.on("ReceiveIceCandidate", async (candidateStr) => {
     try {
         const candidate = JSON.parse(candidateStr);
-        // ✅ Log detalhado para depuração
-        log("Recebendo ICE Candidate do console. Conteúdo:");
-        console.log(candidate);
+        log(`Parsed candidate: ${JSON.stringify(candidate)}`);
+
+        if (candidate.candidate) {
+            log(`Candidate field length: ${candidate.candidate.length}`);
+            log(`Candidate starts with 'candidate:': ${candidate.candidate.startsWith('candidate:')}`);
+        }
 
         if (peerConnection && peerConnection.remoteDescription) {
             log("Adicionando candidato diretamente.");
@@ -124,7 +163,7 @@ connection.on("ReceiveIceCandidate", async (candidateStr) => {
             iceCandidateQueue.push(candidate);
         }
     } catch (error) {
-        log(`Erro ao processar ICE candidate recebido: ${error.message}`);
+        log(`Error ICE candidate  ${error.message} : ${error.toString() }`);
     }
 });
 

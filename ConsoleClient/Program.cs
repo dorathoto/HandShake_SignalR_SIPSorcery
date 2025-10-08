@@ -49,7 +49,7 @@ var connection = new HubConnectionBuilder()
 
 RTCPeerConnection? peerConnection = null;
 string? activeBrowserConnectionId = null; // Rastreia o browser ativo
-
+var count = 0;
 // --- Lógica de Sinalização WebRTC ---
 
 // Recebe a Offer do Browser
@@ -71,16 +71,6 @@ connection.On<string, string>("ReceiveOffer", async (offerSdp, browserConnection
     // Evento: ICE Candidate encontrado
 
     // o correto seria recebe o candidate e serializa pelo proprio comando do syspsorcery toJSON() mas falha
-    peerConnection.onicecandidate += (candidate) =>
-   {
-       if (candidate != null)
-       {
-           Log("Enviando ICE Candidate...", ConsoleColor.Green);
-           connection.SendAsync("SendIceCandidateToBrowser", browserConnectionId, candidate.toJSON());
-       }
-   };
-
-
     //v2
     peerConnection.onicecandidate += (candidate) =>
     {
@@ -92,11 +82,16 @@ connection.On<string, string>("ReceiveOffer", async (offerSdp, browserConnection
                 sdpMid = candidate.sdpMid ?? candidate.sdpMLineIndex.ToString(),
                 sdpMLineIndex = candidate.sdpMLineIndex,
                 usernameFragment = candidate.usernameFragment,
-                candidate =  candidate.ToString()
+                candidate = "candidate:" + candidate.ToString()
             };
-            //string jsonString = JsonSerializer.Serialize(candidate);
             string jsonString = JsonSerializer.Serialize(rtcCandInit);
-            connection.SendAsync("SendIceCandidateToBrowser", activeBrowserConnectionId, jsonString);
+
+            if(count==0)
+            {
+                connection.SendAsync("SendIceCandidateToBrowser", activeBrowserConnectionId, candidate.toJSON());
+                Log($"CANDIDATE: {jsonString}", ConsoleColor.Yellow);
+                count++;
+            }
         }
     };
 
@@ -105,7 +100,7 @@ connection.On<string, string>("ReceiveOffer", async (offerSdp, browserConnection
         Log($"Estado da conexão WebRTC alterado para: {state}");
         if (state == RTCPeerConnectionState.connected)
         {
-            Log("LOG DE SUCESSO FINAL: Conexão estabelecida!");
+            Log("FINAL SUCCESS LOG: Connection established!");
         }
     };
 
